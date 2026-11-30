@@ -33,7 +33,7 @@ A guided terminal utility for backing up and restoring the **Roland P-6** via it
 **Testing Status:** Currently tested on:
 - macOS Apple Silicon (Mac Mini m4) — P-6 firmware v1.02 (2× backup, 1× restore)
 - Linux support is in development; WSL support is untested for full functionality
-- Windows 11 — drive detection and backup tested on real P-6 hardware; restore pending
+- Windows 11 — drive detection, backup (patterns + Banks A/B), and selective single-bank restore (Bank A) tested on real P-6 hardware; pattern and multi-bank restore pending
 - Linux/macOS — changed code paths are platform-isolated; hardware testing requested
 
 **Use at your own risk. Always test in a safe environment first.**
