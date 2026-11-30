@@ -538,6 +538,14 @@ def _find_backup(name: str, backup_dir: str = "") -> Optional[str]:
     return sorted(matches)[-1]
 
 
+def _dir_has_files(path: str) -> bool:
+    """Return True if the directory exists and contains at least one file."""
+    for _, _, files in os.walk(path):
+        if files:
+            return True
+    return False
+
+
 def _restore_samples(mount_point: str, backup_path: str, banks: str = "ABCDEFGH") -> int:
     """Write specified bank backups into IMPORT/BANK_X/PAD_N/ on the mounted P-6."""
     import_root = os.path.join(mount_point, "IMPORT")
@@ -595,6 +603,23 @@ def cmd_restore(name: str, backup_dir: str = "") -> None:
     ]
 
     for idx, (step_key, label, instruction, restore_fn) in enumerate(steps, 1):
+        if step_key == "samples_AD":
+            source_banks = "ABCD"
+        elif step_key == "samples_EH":
+            source_banks = "EFGH"
+        else:
+            source_banks = ""
+        if source_banks:
+            has_data = any(
+                _dir_has_files(os.path.join(backup_path, f"BANK_{b}"))
+                for b in source_banks
+            )
+        else:
+            has_data = _dir_has_files(os.path.join(backup_path, "patterns"))
+        if not has_data:
+            console.print(f"[yellow]Skipping {label}: no data in this backup.[/yellow]")
+            continue
+
         console.rule(f"Step {idx}/{len(steps)}: [bold]{label}[/bold]")
         console.print(f"  1. Power [bold]OFF[/bold] the P-6")
         console.print(f"  2. {instruction}")

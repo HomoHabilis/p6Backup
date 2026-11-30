@@ -157,6 +157,8 @@ Three steps:
 
 After each sample step, press **KYBD** on the P-6 and wait for the display to show `donE` before powering off for the next step.
 
+Steps whose source folders are missing or empty in the selected backup are skipped automatically, so a one-bank backup does not ask for the other banks or patterns.
+
 Use `--dir /path/to/folder` if your backups are not in the default location.
 
 ### List backups
