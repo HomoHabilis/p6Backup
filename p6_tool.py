@@ -585,6 +585,25 @@ def _restore_patterns(mount_point: str, backup_path: str) -> int:
     return count
 
 
+def _parse_bank_selection(answer: str, available: list[str]) -> str:
+    """Parse a bank selection.
+
+    Returns the selected letters, "" to skip the step, "DONE" to finish,
+    or "INVALID" for an unparsable/unknown selection.
+    """
+    answer = answer.strip().lower()
+    if answer in ("done", "q", "quit", "finish"):
+        return "DONE"
+    if answer in ("s", "skip", "none", "-", "0"):
+        return ""
+    if answer in ("", "all", "*"):
+        return "".join(available)
+    letters = [c.upper() for c in answer if c.isalpha()]
+    if not letters or any(c not in available for c in letters):
+        return "INVALID"
+    return "".join(dict.fromkeys(letters))
+
+
 def cmd_restore(name: str, backup_dir: str = "") -> None:
     backup_path = _find_backup(name, backup_dir)
     if backup_path is None:
@@ -597,28 +616,67 @@ def cmd_restore(name: str, backup_dir: str = "") -> None:
     console.print(f"Restoring from: [dim]{backup_path}[/dim]\n")
 
     steps = [
-        ("samples_AD", "Load samples (Banks A-D)", "Hold [bold]SAMPLING[/bold] and power on", lambda m, b: _restore_samples(m, b, "ABCD")),
-        ("samples_EH", "Load samples (Banks E-H)", "Hold [bold]SAMPLING[/bold] and power on", lambda m, b: _restore_samples(m, b, "EFGH")),
-        ("patterns",   "Load patterns",            "Hold [bold]REC[/bold] and power on",      _restore_patterns),
+        ("samples_AD", "Load samples (Banks A-D)", "Hold [bold]SAMPLING[/bold] and power on", "samples", "ABCD"),
+        ("samples_EH", "Load samples (Banks E-H)", "Hold [bold]SAMPLING[/bold] and power on", "samples", "EFGH"),
+        ("patterns",   "Load patterns",            "Hold [bold]REC[/bold] and power on",      "patterns", ""),
     ]
 
-    for idx, (step_key, label, instruction, restore_fn) in enumerate(steps, 1):
-        if step_key == "samples_AD":
-            source_banks = "ABCD"
-        elif step_key == "samples_EH":
-            source_banks = "EFGH"
+    stop = False
+    wrote_any = False
+    for idx, (step_key, label, instruction, kind, group) in enumerate(steps, 1):
+        if stop:
+            break
+
+        selected = ""
+        if kind == "samples":
+            available = [b for b in group
+                         if _dir_has_files(os.path.join(backup_path, f"BANK_{b}"))]
+            if not available:
+                console.print(f"[yellow]Skipping {label}: no data in this backup.[/yellow]")
+                continue
+            console.print(f"[bold]{label}[/bold] — backup has: "
+                          + ", ".join(f"BANK_{b}" for b in available))
+            while True:
+                answer = console.input(
+                    "Banks to restore (Enter = all, letters e.g. AB, "
+                    "s = skip, done = finish): "
+                )
+                selected = _parse_bank_selection(answer, available)
+                if selected != "INVALID":
+                    break
+                console.print(f"[yellow]Use letters from {''.join(available)}, s, or done.[/yellow]")
+            if selected == "DONE":
+                stop = True
+                break
+            if not selected:
+                console.print(f"[yellow]Skipping {label}.[/yellow]")
+                continue
         else:
-            source_banks = ""
-        if source_banks:
-            has_data = any(
-                _dir_has_files(os.path.join(backup_path, f"BANK_{b}"))
-                for b in source_banks
-            )
-        else:
-            has_data = _dir_has_files(os.path.join(backup_path, "patterns"))
-        if not has_data:
-            console.print(f"[yellow]Skipping {label}: no data in this backup.[/yellow]")
-            continue
+            if not _dir_has_files(os.path.join(backup_path, "patterns")):
+                console.print(f"[yellow]Skipping {label}: no data in this backup.[/yellow]")
+                continue
+            console.print(f"[bold]{label}[/bold] — backup has: patterns")
+            action = ""
+            while True:
+                answer = console.input(
+                    "Restore patterns? Enter = yes, s = skip, done = finish: "
+                ).strip().lower()
+                if answer in ("", "y", "yes"):
+                    action = "yes"
+                    break
+                if answer in ("s", "skip"):
+                    action = "skip"
+                    break
+                if answer in ("done", "q", "quit", "finish"):
+                    action = "done"
+                    break
+                console.print("[yellow]Enter, s, or done.[/yellow]")
+            if action == "done":
+                stop = True
+                break
+            if action == "skip":
+                console.print(f"[yellow]Skipping {label}.[/yellow]")
+                continue
 
         console.rule(f"Step {idx}/{len(steps)}: [bold]{label}[/bold]")
         console.print(f"  1. Power [bold]OFF[/bold] the P-6")
@@ -634,7 +692,7 @@ def cmd_restore(name: str, backup_dir: str = "") -> None:
                     break
                 continue
 
-            expected_root = "IMPORT" if step_key.startswith("samples") else "RESTORE"
+            expected_root = "IMPORT" if kind == "samples" else "RESTORE"
             if not os.path.isdir(os.path.join(mount_point, expected_root)):
                 console.print(
                     f"[yellow]Wrong mode: {expected_root}\\ is not on "
@@ -645,12 +703,18 @@ def cmd_restore(name: str, backup_dir: str = "") -> None:
                 continue
 
             with console.status(f"[cyan]Writing {label}…[/cyan]"):
-                count = restore_fn(mount_point, backup_path)
+                if kind == "samples":
+                    count = _restore_samples(mount_point, backup_path, selected)
+                else:
+                    count = _restore_patterns(mount_point, backup_path)
 
-            console.print(f"[green]✓[/green] Wrote {count} files")
+            if kind == "samples":
+                console.print(f"[green]✓[/green] Wrote {count} files (banks {selected})")
+            else:
+                console.print(f"[green]✓[/green] Wrote {count} files")
+            wrote_any = wrote_any or count > 0
             _eject(mount_point, write_back=True)
 
-            # Added the strictly necessary hardware operation requirement
             console.print("\n[bold yellow]Action required on the P-6:[/bold yellow]")
             console.print("  1. Press the [bold]KYBD[/bold] button to import the data into internal memory.")
             console.print("  2. Wait for the step buttons to light up and the display to show [bold]donE[/bold].")
@@ -661,7 +725,12 @@ def cmd_restore(name: str, backup_dir: str = "") -> None:
             break
 
     console.rule()
-    console.print("\n[bold green]Restore complete![/bold green]  Power on the P-6 normally.\n")
+    if stop:
+        console.print("\n[bold yellow]Restore stopped early.[/bold yellow]  Power on the P-6 normally.\n")
+    elif not wrote_any:
+        console.print("\n[bold yellow]Nothing was restored.[/bold yellow]\n")
+    else:
+        console.print("\n[bold green]Restore complete![/bold green]  Power on the P-6 normally.\n")
 
 
 # ── List command ──────────────────────────────────────────────────

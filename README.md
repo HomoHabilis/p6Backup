@@ -157,6 +157,15 @@ Three steps:
 
 After each sample step, press **KYBD** on the P-6 and wait for the display to show `donE` before powering off for the next step.
 
+For each sample step the tool lists the banks found in the backup and asks what to write:
+
+- **Enter** — all available banks
+- **letters**, e.g. `A` or `AB` — only those banks; the rest keep their current content
+- **`s`** — skip this step
+- **`done`** — finish the restore now
+
+The patterns step asks the same (`Enter` / `s` / `done`).
+
 Steps whose source folders are missing or empty in the selected backup are skipped automatically, so a one-bank backup does not ask for the other banks or patterns.
 
 Use `--dir /path/to/folder` if your backups are not in the default location.
