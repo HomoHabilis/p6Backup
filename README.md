@@ -1,6 +1,6 @@
 # p6_tool — Roland P-6 Backup & Restore
 
-A guided terminal utility for backing up and restoring the **Roland P-6** via its USB storage modes. No GUI, no desktop required. Works on macOS and Linux.
+A guided terminal utility for backing up and restoring the **Roland P-6** via its USB storage modes. No GUI, no desktop required. Works on macOS, Linux, and Windows.
 
 ---
 
@@ -33,6 +33,8 @@ A guided terminal utility for backing up and restoring the **Roland P-6** via it
 **Testing Status:** Currently tested on:
 - macOS Apple Silicon (Mac Mini m4) — P-6 firmware v1.02 (2× backup, 1× restore)
 - Linux support is in development; WSL support is untested for full functionality
+- Windows 11 — drive detection and backup tested on real P-6 hardware; restore pending
+- Linux/macOS — changed code paths are platform-isolated; hardware testing requested
 
 **Use at your own risk. Always test in a safe environment first.**
 
@@ -53,6 +55,16 @@ python p6_tool.py midi-status
 **Default backup folder:**
 - macOS: `~/Music/P6`
 - Linux: `~/p6_backups`
+- Windows: `%USERPROFILE%\p6_backups`
+
+On the first `backup` run you can enter any folder; it is then remembered in a
+per-user `config.json` and used by `backup`, `list`, and `restore` from then on:
+- Windows: `%APPDATA%\p6_tool\config.json`
+- macOS: `~/Library/Application Support/p6_tool/config.json`
+- Linux: `$XDG_CONFIG_HOME/p6_tool/config.json` (or `~/.config/p6_tool/config.json`)
+
+To change it, enter a different folder at the next `backup` prompt (or delete the
+file). `list` and `restore` also accept `--dir` to use a one-off folder.
 
 **Each backup contains:**
 - `patterns/` — Export patterns mode (Hold PLAY)
@@ -99,8 +111,15 @@ Each bank folder contains the P-6's exported samples. The `manifest.json` tracks
 pip install -r requirements.txt
 ```
 
-Requirements: `rich`, `py7zr`, `python-rtmidi`, `soundfile`, `numpy`  
-Python 3.11+
+Core requirements: `rich`, `py7zr` (Python 3.11+).
+
+`midi-status` additionally needs `python-rtmidi`:
+
+```bash
+pip install -r requirements-midi.txt
+```
+
+On Windows, `python-rtmidi` wheels exist for CPython 3.8–3.12; on 3.13/3.14 pip would build it from source (Visual C++ Build Tools required). Backup and restore do not need it.
 
 ---
 
@@ -117,6 +136,13 @@ The tool prompts for a folder and archive name, then walks through all 9 export 
 2. Hold the indicated button and power on
 3. Wait for it to mount (~30-90 s)
 4. The tool copies the files automatically, then tells you to power off for the next step
+
+At the prompt between steps you can skip banks you do not use:
+- **Enter** — continue with the next step
+- **s** — skip that step and ask again for the following one
+- **done** — mark every remaining step as skipped and go straight to compression
+
+Skipped steps are recorded in `manifest.json` and shown by the `list` command.
 
 ### Restore
 
@@ -162,8 +188,9 @@ Lists all MIDI ports, highlights P-6 ports, and sends a Universal SysEx identity
 
 ## Notes
 
-- The tool auto-detects P-6 volumes by label (`P-6`, `AIRAP6`, `ROLANDP6`, `P6`) and by the presence of `EXPORT`, `BACKUP`, or `IMPORT` directories. It scans `/Volumes`, `/media`, `/run/media`, and `/mnt`.
-- After copying, it calls `sync` + `diskutil eject` (macOS) before asking you to power off. Always wait for the "Ejected" message before unplugging.
+- The tool auto-detects P-6 volumes by label (`P-6`, `AIRAP6`, `ROLANDP6`, `P6`) and by the presence of `EXPORT`, `BACKUP`, or `IMPORT` directories. It scans `/Volumes`, `/media`, `/run/media`, and `/mnt` on macOS/Linux, and enumerates drive letters (removable drives, plus fixed drives whose label matches) on Windows.
+- After copying, it flushes writes before asking you to power off. On macOS it runs `diskutil eject`; on Windows, backup volumes are read-only and a power-off releases them, so no eject is attempted. Restore writes are fsynced file by file, and the tool asks you to eject the drive in Explorer before pressing KYBD (Windows has no reliable non-admin automatic eject for this device).
+- On Windows, `diagnostic` also lists all visible drive letters, types, and labels when no P-6 volume is detected.
 - The raw folder is kept alongside the `.7z` so you can restore directly without decompressing.
 - `py7zr` is optional -- if it is missing, the folder is kept but no archive is created.
 
